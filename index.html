@@ -310,9 +310,9 @@ const jpDate=d=>{const m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(d||'');return m?`$
 const esc=s=>String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 
 /* ===== 金利マスタ（資金計画シミュレーターと共通） ===== */
-const FIXDEF=[['f0','変動',0],['f2','2年固定',2],['f3','3年固定',3],['f5','5年固定',5],['f10','10年固定',10],['f15','15年固定',15],['f20','20年固定',20],['fAll','全期間固定',-1]];
+const FIXDEF=[['f0','変動',0],['f2','2年固定',2],['f3','3年固定',3],['f5','5年固定',5],['f7','7年固定',7],['f10','10年固定',10],['f15','15年固定',15],['f20','20年固定',20],['fAll','全期間固定',-1]];
 const fixLabel=k=>(FIXDEF.find(x=>x[0]===k)||[,'—'])[1];
-const emptyR=()=>({f0:null,f2:null,f3:null,f5:null,f10:null,f15:null,f20:null,fAll:null});
+const emptyR=()=>({f0:null,f2:null,f3:null,f5:null,f7:null,f10:null,f15:null,f20:null,fAll:null});
 const BASE={date:'',banks:{
  hokugin:{name:'北陸銀行',short:'北陸銀行',rates:emptyR(),base:emptyR(),discMax:1.70,maxYear:40,
   availFix:['f0','f2','f3','f5','f10'],jimuType:'fixed',jimuFixed:220000,jimuRate:0,jimuAlt:null,
@@ -326,8 +326,11 @@ const BASE={date:'',banks:{
  ichigin:{name:'富山第一銀行（プライム住宅ローン）',short:'富山第一銀行',rates:emptyR(),base:emptyR(),discMax:1.60,maxYear:50,
   availFix:['f0','f2','f3','f5','f10'],jimuType:'fixed',jimuFixed:220000,jimuRate:0,jimuAlt:330000,
   hosho:'none',hoshoRate:0,loanUnit:100000},
+ ja:{name:'JA住宅ローン 100%応援型（JA富山市）',short:'JA',rates:emptyR(),base:emptyR(),discMax:1.20,maxYear:50,
+  availFix:['f0','f3','f5','f10','fAll'],jimuType:'fixed',jimuFixed:110000,jimuRate:0,jimuAlt:null,
+  hosho:'inrate',hoshoRate:0,loanUnit:100000},
  other:{name:'その他（手入力）',short:'金融機関',rates:emptyR(),base:emptyR(),discMax:null,maxYear:35,
-  availFix:['f0','f2','f3','f5','f10','f15','f20','fAll'],jimuType:'manual',jimuFixed:0,jimuRate:0,jimuAlt:null,
+  availFix:['f0','f2','f3','f5','f7','f10','f15','f20','fAll'],jimuType:'manual',jimuFixed:0,jimuRate:0,jimuAlt:null,
   hosho:'manual',hoshoRate:0,loanUnit:100000}
 }};
 var M=JSON.parse(JSON.stringify(BASE));
@@ -337,8 +340,12 @@ function migrate(){
  Object.keys(BASE.banks).forEach(k=>{if(!M.banks[k])M.banks[k]=JSON.parse(JSON.stringify(BASE.banks[k]));
   Object.keys(BASE.banks[k]).forEach(f=>{if(M.banks[k][f]===undefined)M.banks[k][f]=BASE.banks[k][f];});});
  Object.values(M.banks).forEach(B=>{B.rates=Object.assign(emptyR(),B.rates||{});B.base=Object.assign(emptyR(),B.base||{});});
+ Object.keys(BASE.banks).forEach(k=>{const B=M.banks[k],A=BASE.banks[k].availFix;
+  if(B&&A&&B.availFix){A.forEach(f=>{if(B.availFix.indexOf(f)<0)B.availFix.push(f);});
+   B.availFix.sort((a,b)=>FIXDEF.findIndex(x=>x[0]===a)-FIXDEF.findIndex(x=>x[0]===b));}});
+ const ob={};Object.keys(BASE.banks).forEach(k=>{if(M.banks[k])ob[k]=M.banks[k];});Object.keys(M.banks).forEach(k=>{if(!ob[k])ob[k]=M.banks[k];});M.banks=ob;
 }
-const BKCOL=['hokugin','rokin','rokina','ichigin','other'];
+const BKCOL=['hokugin','rokin','rokina','ichigin','other','ja'];
 const SHEETROWS=[['date']].concat(FIXDEF.map(([k])=>['r_'+k])).concat(FIXDEF.map(([k])=>['b_'+k]))
  .concat([['discMax'],['discMin'],['uwRate'],['jimuFixed'],['jimuAlt'],['jimuRate'],['hoshoRate'],['loanUnit'],['maxYear']]);
 var SHEETSRC={url:'',ok:false,at:'',err:''};
@@ -540,6 +547,7 @@ function buildPlans(){
     <div class="unit"><input type="number" step="0.001" value="${p.rate!==''?p.rate:(auto!==null?auto:'')}" placeholder="${auto!==null?auto.toFixed(3):'手入力'}" oninput="setPlan(${i},'rate',this.value)"><span class="u">％</span></div></div>
    <div class="fld"><label>借入期間（最長${B.maxYear}年）</label><div class="unit"><input type="number" value="${p.years}" oninput="setPlan(${i},'years',this.value)"><span class="u">年</span></div></div>
   </div>
+  ${p.bank==='ja'?`<div class="note" style="margin:-2px 0 12px">JAの金利は<b>給与振込（または年金振込）ありの金利</b>です（ない場合は＋0.20％）。保証料は分割払い（金利に含む）で計算しています。一括払いで試算したいときは、金融機関を「その他（手入力）」にして、金利と保証料を入れてください。</div>`:''}
   ${p.bank==='other'?`<div class="grid g2" style="margin:-2px 0 12px;padding:9px 11px;background:var(--warn-bg);border:1px solid var(--warn-ln);border-radius:7px">
    <div class="fld"><label>${nPlans()>1?'プラン'+'①②③'[i]+'　':''}ローン取扱手数料（手入力）</label><div class="unit"><input type="number" value="${p.jimuMan}" placeholder="0" oninput="setPlan(${i},'jimuMan',this.value)"><span class="u">円</span></div></div>
    <div class="fld"><label>ローン保証料（手入力）</label><div class="unit"><input type="number" value="${p.hoshoMan}" placeholder="0" oninput="setPlan(${i},'hoshoMan',this.value)"><span class="u">円</span></div></div>
@@ -701,7 +709,7 @@ function drawDoc(ar,R){
  const memo=($('memo')&&$('memo').value||'').trim();
  h+=`<div class="fine" style="margin-top:7px;border-top:1px solid #C6CCD8;padding-top:5px">
   ${isLoan()?`・お借入金額は${yen(P.B.loanUnit||100000)}円単位に切り上げています。毎月払いのみ（ボーナス併用なし）で計算しています。<br>
-  ・金利は${M.date?jpDate(M.date)+'時点':'ご提示時点'}のもので、実行時の金利・審査結果により変わります。${chk('optKojo')?'住宅ローン控除は一般の既存住宅（借入限度2,000万円）で試算した初年度の目安です。':''}<br>`:''}
+  ・金利は${M.date?jpDate(M.date)+'時点':'ご提示時点'}のもので、実行時の金利・審査結果により変わります。${chk('optKojo')?'住宅ローン控除は一般の既存住宅（借入限度2,000万円）で試算した初年度の目安です。':''}<br>${P.p.bank==='ja'?'・JAの金利は、給与振込（または年金振込）のご指定が条件です。ご指定がない場合は＋0.20％になります。JAのご利用には、組合員になるための出資（1,000円から）が必要です。<br>':''}`:''}
   ・登記費用・清算金・保険料は概算です。実額は見積・精算書によります。ご購入の4〜6ヶ月後に不動産取得税の納税通知が届きます。<br>
   ${PTYPE==='tochi'?'・建築工事費、外構工事費、地盤改良費は含まれていません。<br>':'・引越費用、家具・家電・カーテン代は含まれていません。<br>'}・本書は概算であり、融資条件・諸費用・税額をお約束するものではありません。
  </div>
@@ -743,7 +751,7 @@ function drawDoc(ar,R){
    <tr class="sum"><td>諸費用と利息の合計</td>${R.map(r=>`<td>${yen(r.fb.sum+r.m*r.p.years*12-r.loan)}</td>`).join('')}</tr>
   </table>
   <div class="fine">保証料・取扱手数料・団体信用生命保険料は金融機関によって扱いが異なります。そのほかの費用はどのプランでも同じため、1枚目の資金計画書をご覧ください。お借入金額は、この費用の差の分だけプランごとに変わります。</div>
-  <div class="fine">毎月払いのみ（ボーナス併用なし）で計算しています。金利は${M.date?jpDate(M.date)+'時点':'ご提示時点'}のもので、実行時の金利・審査結果により変わります。当初期間引下げ型の場合、特約期間の終了後は返済額が変わります。</div>
+  <div class="fine">毎月払いのみ（ボーナス併用なし）で計算しています。金利は${M.date?jpDate(M.date)+'時点':'ご提示時点'}のもので、実行時の金利・審査結果により変わります。当初期間引下げ型の場合、特約期間の終了後は返済額が変わります。${R.some(r=>r.p.bank==='ja')?'JAの金利は給与振込（または年金振込）のご指定が条件で、ない場合は＋0.20％です。JAのご利用には、組合員になるための出資（1,000円から）が必要です。':''}</div>
   </div>`;}
 
  /* 3枚目以降：返済予定表 */
